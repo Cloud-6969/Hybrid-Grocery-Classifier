@@ -1,0 +1,63 @@
+# =========================
+# Python
+# =========================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+venv/
+.env/
+.venv/
+
+# =========================
+# FastAPI / Uvicorn
+# =========================
+*.log
+
+# =========================
+# Node / React / Vite
+# =========================
+node_modules/
+dist/
+.vite/
+
+# =========================
+# OS files
+# =========================
+.DS_Store
+Thumbs.db
+
+# =========================
+# IDE / Editor
+# =========================
+.vscode/
+.idea/
+
+# =========================
+# Dataset control
+# =========================
+# Ignore all dataset images
+backend/dataset/**/*
+# BUT allow folders to exist
+!backend/dataset/**/
+# Allow small sample images ONLY if needed
+# (keep 1–2 per product manually)
+!backend/dataset/**/**/*.jpg
+!backend/dataset/**/**/*.png
+!backend/dataset/**/**/*.jpeg
+!backend/dataset/**/**/*.webp
+
+# =========================
+# Model / cache files
+# =========================
+*.h5
+*.pt
+*.pth
+*.onnx
+
+# =========================
+# Build / temp
+# =========================
+*.tmp
+*.cache

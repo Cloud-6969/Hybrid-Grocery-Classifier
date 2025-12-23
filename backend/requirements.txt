@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+
+numpy
+pillow
+
+tensorflow
+keras
+
+opencv-python
+pytesseract
+
+scikit-learn
+
+python-multipart
