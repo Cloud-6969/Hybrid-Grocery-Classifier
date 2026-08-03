@@ -1,29 +1,26 @@
-import tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers
 
-IMAGE_SIZE = (224, 224)
+from utils.config import DATASET_DIR, IMAGE_SIZE, MODEL_PATH
+
 BATCH_SIZE = 32
-DATASET_DIR = "dataset"
+VALIDATION_SPLIT = 0.2
+SEED = 42
 
-# Load dataset
-train_ds = keras.utils.image_dataset_from_directory(
-    DATASET_DIR,
-    validation_split=0.2,
-    subset="training",
-    seed=42,
-    image_size=IMAGE_SIZE,
-    batch_size=BATCH_SIZE
-)
 
-val_ds = keras.utils.image_dataset_from_directory(
-    DATASET_DIR,
-    validation_split=0.2,
-    subset="validation",
-    seed=42,
-    image_size=IMAGE_SIZE,
-    batch_size=BATCH_SIZE
-)
+def load_split(subset: str):
+    return keras.utils.image_dataset_from_directory(
+        DATASET_DIR,
+        validation_split=VALIDATION_SPLIT,
+        subset=subset,
+        seed=SEED,
+        image_size=IMAGE_SIZE,
+        batch_size=BATCH_SIZE
+    )
+
+
+train_ds = load_split("training")
+val_ds = load_split("validation")
 
 class_names = train_ds.class_names
 print("Classes:", class_names)
@@ -38,7 +35,7 @@ data_augmentation = keras.Sequential([
 
 # Base model (pretrained)
 base_model = keras.applications.MobileNetV2(
-    input_shape=(224, 224, 3),
+    input_shape=IMAGE_SIZE + (3,),
     include_top=False,
     weights="imagenet"
 )
@@ -72,5 +69,5 @@ model.fit(
 )
 
 # Save model
-model.save("model/grocery_classifier.h5")
+model.save(MODEL_PATH)
 print("✅ Model saved!")

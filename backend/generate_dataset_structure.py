@@ -1,6 +1,6 @@
 import os
 
-BASE_DIR = "dataset"
+from utils.config import DATASET_DIR
 
 DATASET_STRUCTURE = {
     "Fruits": [
@@ -98,7 +98,7 @@ def create_folders():
     total_products = 0
 
     for category, products in DATASET_STRUCTURE.items():
-        category_path = os.path.join(BASE_DIR, category)
+        category_path = os.path.join(DATASET_DIR, category)
         os.makedirs(category_path, exist_ok=True)
 
         for product in products:

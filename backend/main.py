@@ -8,8 +8,11 @@ import random
 from model.preprocess import preprocess_image
 from model.classifier import predict_image, extract_embedding
 from model.search import find_product
-from utils.ocr import extract_text
+from utils.config import DATASET_DIR, STATIC_URL_PREFIX
+from utils.dataset import list_images, to_dir_name
 from utils.dataset_lookup import lookup_product
+from utils.ocr import extract_text
+from utils.responses import classification_response
 
 app = FastAPI()
 
@@ -17,8 +20,8 @@ app = FastAPI()
 # STATIC DATASET ACCESS (FOR PRODUCT IMAGES)
 # ============================================================
 app.mount(
-    "/static",
-    StaticFiles(directory="dataset"),
+    STATIC_URL_PREFIX,
+    StaticFiles(directory=DATASET_DIR),
     name="static"
 )
 
@@ -50,25 +53,15 @@ def test():
 # ============================================================
 # HELPER: GET DATASET IMAGE
 # ============================================================
-DATASET_DIR = "dataset"
-
 def get_product_image(product: str, category: str):
-    category_dir = category.replace(" ", "_")
-    product_dir = product.replace(" ", "_")
+    category_dir = to_dir_name(category)
+    product_dir = to_dir_name(product)
 
-    path = os.path.join(DATASET_DIR, category_dir, product_dir)
-    if not os.path.exists(path):
-        return None
-
-    images = [
-        f for f in os.listdir(path)
-        if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
-    ]
-
+    images = list_images(os.path.join(DATASET_DIR, category_dir, product_dir))
     if not images:
         return None
 
-    return f"/static/{category_dir}/{product_dir}/{random.choice(images)}"
+    return f"{STATIC_URL_PREFIX}/{category_dir}/{product_dir}/{random.choice(images)}"
 
 # ============================================================
 # TEXT-ONLY CLASSIFICATION (STABLE)
@@ -78,34 +71,20 @@ async def classify_text(query: str = Form(...)):
     query = query.strip().lower()
 
     if not query:
-        return {
-            "product": "Unknown Product",
-            "category": "Unknown",
-            "confidence": 0.0,
-            "source": "Text Fallback",
-            "image": None
-        }
+        return classification_response(None, None, 0.0, "Text Fallback")
 
     product, category, confidence = lookup_product(query)
 
     if product:
-        image_url = get_product_image(product, category)
+        return classification_response(
+            product,
+            category,
+            confidence,
+            "Text Dataset Lookup",
+            image=get_product_image(product, category),
+        )
 
-        return {
-            "product": product,
-            "category": category,
-            "confidence": round(confidence, 2),
-            "source": "Text Dataset Lookup",
-            "image": image_url
-        }
-
-    return {
-        "product": query.title(),
-        "category": "Unknown",
-        "confidence": 0.40,
-        "source": "Text Fallback",
-        "image": None
-    }
+    return classification_response(query.title(), None, 0.40, "Text Fallback")
 
 # ============================================================
 # IMAGE-BASED CLASSIFICATION (DO NOT TOUCH)
@@ -121,13 +100,8 @@ async def classify(image: UploadFile = File(...)):
         if text.strip():
             product, category, conf = lookup_product(text)
             if product and conf >= 0.85:
-                return {
-                    "product": product,
-                    "category": category,
-                    "confidence": round(conf, 2),
-                    "source": "OCR + Dataset"
-                }
-    except:
+                return classification_response(product, category, conf, "OCR + Dataset")
+    except Exception:
         pass
 
     # Image similarity
@@ -136,28 +110,13 @@ async def classify(image: UploadFile = File(...)):
         prod_img, cat_img, sim_score = find_product(embedding)
 
         if prod_img and sim_score >= 0.60:
-            return {
-                "product": prod_img,
-                "category": cat_img,
-                "confidence": round(sim_score, 2),
-                "source": "Image Similarity Search"
-            }
-    except:
+            return classification_response(prod_img, cat_img, sim_score, "Image Similarity Search")
+    except Exception:
         pass
 
     # CNN fallback
     img_category, img_conf = predict_image(image_array)
     if img_conf >= 0.70:
-        return {
-            "product": "Unknown Product",
-            "category": img_category,
-            "confidence": round(img_conf, 2),
-            "source": "CNN Category Model"
-        }
+        return classification_response(None, img_category, img_conf, "CNN Category Model")
 
-    return {
-        "product": "Unknown Product",
-        "category": "Unknown",
-        "confidence": 0.50,
-        "source": "Fallback"
-    }
+    return classification_response(None, None, 0.50, "Fallback")
