@@ -1,9 +1,12 @@
-from fastapi import FastAPI, UploadFile, File, Form
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+import logging
 import os
 import random
+
+from PIL import UnidentifiedImageError
 
 from model.preprocess import preprocess_image
 from model.classifier import predict_image, extract_embedding
@@ -11,16 +14,26 @@ from model.search import find_product
 from utils.ocr import extract_text
 from utils.dataset_lookup import lookup_product
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI()
 
 # ============================================================
 # STATIC DATASET ACCESS (FOR PRODUCT IMAGES)
 # ============================================================
-app.mount(
-    "/static",
-    StaticFiles(directory="dataset"),
-    name="static"
-)
+DATASET_DIR = "dataset"
+
+if os.path.isdir(DATASET_DIR):
+    app.mount(
+        "/static",
+        StaticFiles(directory=DATASET_DIR),
+        name="static"
+    )
+else:
+    logger.warning(
+        "Dataset directory %r not found; product images will be unavailable.",
+        os.path.abspath(DATASET_DIR),
+    )
 
 # -------------------------------
 # CORS
@@ -50,20 +63,22 @@ def test():
 # ============================================================
 # HELPER: GET DATASET IMAGE
 # ============================================================
-DATASET_DIR = "dataset"
-
 def get_product_image(product: str, category: str):
     category_dir = category.replace(" ", "_")
     product_dir = product.replace(" ", "_")
 
     path = os.path.join(DATASET_DIR, category_dir, product_dir)
-    if not os.path.exists(path):
+    if not os.path.isdir(path):
         return None
 
-    images = [
-        f for f in os.listdir(path)
-        if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
-    ]
+    try:
+        images = [
+            f for f in os.listdir(path)
+            if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+        ]
+    except OSError:
+        logger.exception("Could not list product images in %r", path)
+        return None
 
     if not images:
         return None
@@ -86,7 +101,14 @@ async def classify_text(query: str = Form(...)):
             "image": None
         }
 
-    product, category, confidence = lookup_product(query)
+    try:
+        product, category, confidence = lookup_product(query)
+    except Exception as exc:
+        logger.exception("Text dataset lookup failed for query %r", query)
+        raise HTTPException(
+            status_code=503,
+            detail="Product lookup is unavailable.",
+        ) from exc
 
     if product:
         image_url = get_product_image(product, category)
@@ -113,9 +135,18 @@ async def classify_text(query: str = Form(...)):
 @app.post("/classify")
 async def classify(image: UploadFile = File(...)):
     image_bytes = await image.read()
-    image_array = preprocess_image(image_bytes)
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty.")
 
-    # OCR
+    try:
+        image_array = preprocess_image(image_bytes)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Uploaded file could not be read as an image: {exc}",
+        ) from exc
+
+    # OCR: optional enrichment, a failure here must not fail the request
     try:
         text = extract_text(image_bytes) or ""
         if text.strip():
@@ -127,10 +158,10 @@ async def classify(image: UploadFile = File(...)):
                     "confidence": round(conf, 2),
                     "source": "OCR + Dataset"
                 }
-    except:
-        pass
+    except Exception:
+        logger.exception("OCR lookup failed; falling back to image similarity")
 
-    # Image similarity
+    # Image similarity: optional, requires a prebuilt index
     try:
         embedding = extract_embedding(image_array)
         prod_img, cat_img, sim_score = find_product(embedding)
@@ -142,11 +173,19 @@ async def classify(image: UploadFile = File(...)):
                 "confidence": round(sim_score, 2),
                 "source": "Image Similarity Search"
             }
-    except:
-        pass
+    except Exception:
+        logger.exception("Image similarity search failed; falling back to CNN")
 
-    # CNN fallback
-    img_category, img_conf = predict_image(image_array)
+    # CNN fallback: the last resort, so its failure is a real server error
+    try:
+        img_category, img_conf = predict_image(image_array)
+    except Exception as exc:
+        logger.exception("CNN classification failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Image classification model is unavailable.",
+        ) from exc
+
     if img_conf >= 0.70:
         return {
             "product": "Unknown Product",
