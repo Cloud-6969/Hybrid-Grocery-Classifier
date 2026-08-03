@@ -1,11 +1,19 @@
 import { useState, useRef } from 'react';
 import { Upload, Sparkles, Loader2, X } from 'lucide-react';
 import { ResultCard } from './ResultCard';
+import {
+  ALLOWED_IMAGE_TYPES,
+  API_BASE_URL,
+  MAX_IMAGE_BYTES,
+  MAX_QUERY_LENGTH,
+  apiHeaders,
+} from '../config';
 
 export function ClassifierCard() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [productText, setProductText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [result, setResult] = useState<{
     product: string;
@@ -18,7 +26,17 @@ export function ClassifierCard() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setError('Only JPEG, PNG or WebP images are supported.');
+      removeImage();
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('Image must be smaller than 10 MB.');
+      removeImage();
+      return;
+    }
+    setError(null);
     const reader = new FileReader();
     reader.onload = (e) => setImagePreview(e.target?.result as string);
     reader.readAsDataURL(file);
@@ -26,12 +44,14 @@ export function ClassifierCard() {
 
   const removeImage = () => {
     setImagePreview(null);
+    setError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleClassify = async () => {
     setLoading(true);
     setResult(null);
+    setError(null);
 
     try {
       let response;
@@ -40,18 +60,25 @@ export function ClassifierCard() {
         const formData = new FormData();
         formData.append('image', fileInputRef.current.files[0]);
 
-        response = await fetch('http://127.0.0.1:8000/classify', {
+        response = await fetch(`${API_BASE_URL}/classify`, {
           method: 'POST',
+          headers: apiHeaders(),
           body: formData,
         });
       } else {
         const formData = new FormData();
-        formData.append('query', productText);
+        formData.append('query', productText.slice(0, MAX_QUERY_LENGTH));
 
-        response = await fetch('http://127.0.0.1:8000/classify-text', {
+        response = await fetch(`${API_BASE_URL}/classify-text`, {
           method: 'POST',
+          headers: apiHeaders(),
           body: formData,
         });
+      }
+
+      if (!response.ok) {
+        setError('Classification failed. Please try again.');
+        return;
       }
 
       const data = await response.json();
@@ -114,6 +141,7 @@ export function ClassifierCard() {
 
         <input
           value={productText}
+          maxLength={MAX_QUERY_LENGTH}
           onChange={(e) => setProductText(e.target.value)}
           placeholder="e.g. chicken masala, milk, potato"
           className="w-full border px-4 py-3 rounded-lg mb-4"
@@ -127,6 +155,10 @@ export function ClassifierCard() {
           {loading ? <Loader2 className="animate-spin mx-auto" /> : 'Classify'}
         </button>
       </div>
+
+      {error && (
+        <p className="text-center text-red-500 mb-4">{error}</p>
+      )}
 
       {result && <ResultCard result={result} />}
     </div>

@@ -9,6 +9,7 @@ import {
   IceCream,
   Box
 } from 'lucide-react';
+import { API_BASE_URL } from '../config';
 
 interface ResultCardProps {
   result: {
@@ -26,7 +27,7 @@ export function ResultCard({ result }: ResultCardProps) {
       {result.image && (
         <div className="mb-6 flex justify-center">
           <img
-            src={`http://127.0.0.1:8000${result.image}`}
+            src={`${API_BASE_URL}${result.image}`}
             alt={result.product}
             className="w-40 h-40 object-contain bg-white rounded-lg border"
           />

@@ -1,9 +1,12 @@
-from fastapi import FastAPI, UploadFile, File, Form
+from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 import os
 import random
+import secrets
+from pathlib import Path
+from typing import Optional
 
 from model.preprocess import preprocess_image
 from model.classifier import predict_image, extract_embedding
@@ -11,29 +14,58 @@ from model.search import find_product
 from utils.ocr import extract_text
 from utils.dataset_lookup import lookup_product
 
-app = FastAPI()
+# -------------------------------
+# Configuration
+# -------------------------------
+DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
+API_KEY = os.getenv("API_KEY")
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173"
+    ).split(",")
+    if origin.strip()
+]
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
+MAX_QUERY_LENGTH = int(os.getenv("MAX_QUERY_LENGTH", "200"))
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+
+app = FastAPI(
+    docs_url="/docs" if DEBUG else None,
+    redoc_url="/redoc" if DEBUG else None,
+    openapi_url="/openapi.json" if DEBUG else None,
+)
+
+
+def require_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")):
+    """Enforce an API key when API_KEY is configured; a no-op otherwise."""
+    if not API_KEY:
+        return
+    if not x_api_key or not secrets.compare_digest(x_api_key, API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
 
 # ============================================================
 # STATIC DATASET ACCESS (FOR PRODUCT IMAGES)
 # ============================================================
-app.mount(
-    "/static",
-    StaticFiles(directory="dataset"),
-    name="static"
-)
+DATASET_DIR = Path(os.getenv("DATASET_DIR", "dataset")).resolve()
+
+if DATASET_DIR.is_dir():
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(DATASET_DIR)),
+        name="static"
+    )
 
 # -------------------------------
 # CORS
 # -------------------------------
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
 
 # -------------------------------
@@ -43,21 +75,23 @@ app.add_middleware(
 def root():
     return {"message": "Hybrid Grocery Classifier Running 🚀"}
 
-@app.get("/test")
-def test():
-    return {"message": "🔥 TEST ENDPOINT WORKING 🔥"}
+
+if DEBUG:
+    @app.get("/test")
+    def test():
+        return {"message": "🔥 TEST ENDPOINT WORKING 🔥"}
 
 # ============================================================
 # HELPER: GET DATASET IMAGE
 # ============================================================
-DATASET_DIR = "dataset"
-
 def get_product_image(product: str, category: str):
     category_dir = category.replace(" ", "_")
     product_dir = product.replace(" ", "_")
 
-    path = os.path.join(DATASET_DIR, category_dir, product_dir)
-    if not os.path.exists(path):
+    path = (DATASET_DIR / category_dir / product_dir).resolve()
+
+    # Reject anything that escapes the dataset directory
+    if not path.is_relative_to(DATASET_DIR) or not path.is_dir():
         return None
 
     images = [
@@ -73,8 +107,8 @@ def get_product_image(product: str, category: str):
 # ============================================================
 # TEXT-ONLY CLASSIFICATION (STABLE)
 # ============================================================
-@app.post("/classify-text")
-async def classify_text(query: str = Form(...)):
+@app.post("/classify-text", dependencies=[Depends(require_api_key)])
+async def classify_text(query: str = Form(..., max_length=MAX_QUERY_LENGTH)):
     query = query.strip().lower()
 
     if not query:
@@ -110,10 +144,27 @@ async def classify_text(query: str = Form(...)):
 # ============================================================
 # IMAGE-BASED CLASSIFICATION (DO NOT TOUCH)
 # ============================================================
-@app.post("/classify")
+@app.post("/classify", dependencies=[Depends(require_api_key)])
 async def classify(image: UploadFile = File(...)):
-    image_bytes = await image.read()
-    image_array = preprocess_image(image_bytes)
+    if image.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported image type: {image.content_type}",
+        )
+
+    image_bytes = await image.read(MAX_UPLOAD_BYTES + 1)
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image exceeds the {MAX_UPLOAD_BYTES} byte limit",
+        )
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Empty image upload")
+
+    try:
+        image_array = preprocess_image(image_bytes)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
 
     # OCR
     try:
@@ -127,7 +178,7 @@ async def classify(image: UploadFile = File(...)):
                     "confidence": round(conf, 2),
                     "source": "OCR + Dataset"
                 }
-    except:
+    except Exception:
         pass
 
     # Image similarity
@@ -142,7 +193,7 @@ async def classify(image: UploadFile = File(...)):
                 "confidence": round(sim_score, 2),
                 "source": "Image Similarity Search"
             }
-    except:
+    except Exception:
         pass
 
     # CNN fallback
