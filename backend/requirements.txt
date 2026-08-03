@@ -1,15 +1,16 @@
-fastapi
-uvicorn
+fastapi>=0.115.0
+uvicorn>=0.30.0
 
-numpy
-pillow
+numpy>=1.26.0
+pillow>=10.3.0
 
-tensorflow
-keras
+tensorflow>=2.16.0
+keras>=3.0.0
 
-opencv-python
-pytesseract
+opencv-python>=4.8.1.78
+pytesseract>=0.3.10
 
-scikit-learn
+scikit-learn>=1.5.0
 
-python-multipart
+# <0.0.18 is vulnerable to a multipart parsing DoS (CVE-2024-53981)
+python-multipart>=0.0.18

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { API_BASE_URL, apiHeaders } from "../config";
 
 const BackendTest = () => {
   const [message, setMessage] = useState<string>("Loading...");
 
   useEffect(() => {
     axios
-      .get("http://localhost:8000/test")
+      .get(`${API_BASE_URL}/`, { headers: apiHeaders() })
       .then((res) => {
-        setMessage(res.data.status);
+        setMessage(res.data.message);
       })
       .catch(() => {
         setMessage("Backend not reachable ❌");
