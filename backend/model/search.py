@@ -7,18 +7,39 @@ INDEX_PATH = os.path.join(
     "index.pkl"
 )
 
-with open(INDEX_PATH, "rb") as f:
-    data = pickle.load(f)
+_INDEX = None
 
-EMBEDDINGS = np.array(data["embeddings"])   # (N, 1280)
-METADATA = data["metadata"]
+
+def _load_index():
+    global _INDEX
+
+    if _INDEX is None:
+        if not os.path.isfile(INDEX_PATH):
+            raise RuntimeError(
+                f"Embedding index {INDEX_PATH!r} not found. "
+                "Build it with `python -m model.build_index` before using image similarity search."
+            )
+
+        try:
+            with open(INDEX_PATH, "rb") as f:
+                data = pickle.load(f)
+            _INDEX = (np.array(data["embeddings"]), data["metadata"])
+        except (pickle.UnpicklingError, EOFError, KeyError, TypeError) as exc:
+            raise RuntimeError(
+                f"Embedding index {INDEX_PATH!r} is corrupt or has an unexpected format; rebuild it."
+            ) from exc
+
+    return _INDEX
+
 
 def find_product(query_embedding):
     # query_embedding: (1280,)
-    scores = EMBEDDINGS @ query_embedding
+    embeddings, metadata = _load_index()
+
+    scores = embeddings @ query_embedding
 
     best_idx = int(np.argmax(scores))
     best_score = float(scores[best_idx])
 
-    meta = METADATA[best_idx]
+    meta = metadata[best_idx]
     return meta["product"], meta["category"], best_score

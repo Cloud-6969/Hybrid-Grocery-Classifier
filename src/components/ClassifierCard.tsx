@@ -6,6 +6,7 @@ export function ClassifierCard() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [productText, setProductText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [result, setResult] = useState<{
     product: string;
@@ -18,20 +19,29 @@ export function ClassifierCard() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
+    if (!file.type.startsWith('image/')) {
+      setError(`"${file.name}" is not an image file.`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    setError(null);
     const reader = new FileReader();
     reader.onload = (e) => setImagePreview(e.target?.result as string);
+    reader.onerror = () => setError(`Could not read "${file.name}".`);
     reader.readAsDataURL(file);
   };
 
   const removeImage = () => {
     setImagePreview(null);
+    setError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleClassify = async () => {
     setLoading(true);
     setResult(null);
+    setError(null);
 
     try {
       let response;
@@ -54,6 +64,18 @@ export function ClassifierCard() {
         });
       }
 
+      if (!response.ok) {
+        let detail = '';
+        try {
+          detail = (await response.json())?.detail ?? '';
+        } catch {
+          detail = await response.text();
+        }
+        throw new Error(
+          detail || `Request failed with status ${response.status}`
+        );
+      }
+
       const data = await response.json();
 
       setResult({
@@ -63,6 +85,13 @@ export function ClassifierCard() {
         source: data.source,
         image: data.image || null
       });
+    } catch (err) {
+      console.error('Classification request failed', err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not reach the classifier backend.'
+      );
     } finally {
       setLoading(false);
     }
@@ -127,6 +156,15 @@ export function ClassifierCard() {
           {loading ? <Loader2 className="animate-spin mx-auto" /> : 'Classify'}
         </button>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-8"
+        >
+          {error}
+        </div>
+      )}
 
       {result && <ResultCard result={result} />}
     </div>

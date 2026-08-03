@@ -8,10 +8,11 @@ const BackendTest = () => {
     axios
       .get("http://localhost:8000/test")
       .then((res) => {
-        setMessage(res.data.status);
+        setMessage(res.data?.message ?? "Backend responded without a message");
       })
-      .catch(() => {
-        setMessage("Backend not reachable ❌");
+      .catch((err) => {
+        console.error("Backend health check failed", err);
+        setMessage(`Backend not reachable ❌ (${err.message})`);
       });
   }, []);
 
