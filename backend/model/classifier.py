@@ -1,14 +1,7 @@
-import os
 import numpy as np
 import tensorflow as tf
 
-# -----------------------------
-# Paths
-# -----------------------------
-MODEL_PATH = os.path.join(
-    os.path.dirname(__file__),
-    "grocery_classifier.h5"
-)
+from utils.config import MODEL_PATH
 
 # -----------------------------
 # Load trained model

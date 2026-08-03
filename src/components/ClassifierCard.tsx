@@ -1,19 +1,14 @@
 import { useState, useRef } from 'react';
 import { Upload, Sparkles, Loader2, X } from 'lucide-react';
 import { ResultCard } from './ResultCard';
+import { classifyImage, classifyText, type ClassificationResult } from '../lib/api';
 
 export function ClassifierCard() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [productText, setProductText] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [result, setResult] = useState<{
-    product: string;
-    category: string;
-    confidence: number;
-    source: string;
-    image?: string | null;
-  } | null>(null);
+  const [result, setResult] = useState<ClassificationResult | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -34,35 +29,9 @@ export function ClassifierCard() {
     setResult(null);
 
     try {
-      let response;
+      const file = fileInputRef.current?.files?.[0];
 
-      if (fileInputRef.current?.files?.[0]) {
-        const formData = new FormData();
-        formData.append('image', fileInputRef.current.files[0]);
-
-        response = await fetch('http://127.0.0.1:8000/classify', {
-          method: 'POST',
-          body: formData,
-        });
-      } else {
-        const formData = new FormData();
-        formData.append('query', productText);
-
-        response = await fetch('http://127.0.0.1:8000/classify-text', {
-          method: 'POST',
-          body: formData,
-        });
-      }
-
-      const data = await response.json();
-
-      setResult({
-        product: data.product,
-        category: data.category,
-        confidence: Math.round(data.confidence * 100),
-        source: data.source,
-        image: data.image || null
-      });
+      setResult(file ? await classifyImage(file) : await classifyText(productText));
     } finally {
       setLoading(false);
     }

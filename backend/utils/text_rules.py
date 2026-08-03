@@ -8,6 +8,8 @@ Priority:
 3. Generic categories
 """
 
+from utils.keyword_match import match_keyword
+
 # keyword : (product_name, category)
 RULES = {
     # 🔥 Branded biscuits (HIGH PRIORITY)
@@ -63,15 +65,5 @@ def classify_text(text: str):
         category (str | None)
         confidence (float | None)
     """
-    if not text:
-        return None, None, None
-
-    text = text.lower()
-
     # IMPORTANT: check longer keywords first
-    for keyword in sorted(RULES.keys(), key=len, reverse=True):
-        if keyword in text:
-            product, category = RULES[keyword]
-            return product, category, 0.90
-
-    return None, None, None
+    return match_keyword(text, RULES, confidence=0.90, longest_first=True)

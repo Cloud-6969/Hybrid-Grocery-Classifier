@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { apiUrl } from "../lib/api";
 
 const BackendTest = () => {
   const [message, setMessage] = useState<string>("Loading...");
 
   useEffect(() => {
     axios
-      .get("http://localhost:8000/test")
+      .get(apiUrl("/test"))
       .then((res) => {
         setMessage(res.data.status);
       })

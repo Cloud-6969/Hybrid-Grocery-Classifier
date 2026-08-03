@@ -1,11 +1,7 @@
 import pickle
 import numpy as np
-import os
 
-INDEX_PATH = os.path.join(
-    os.path.dirname(__file__),
-    "index.pkl"
-)
+from utils.config import INDEX_PATH
 
 with open(INDEX_PATH, "rb") as f:
     data = pickle.load(f)
